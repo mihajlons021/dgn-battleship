@@ -8,6 +8,40 @@ import { Sky } from 'three/addons/objects/Sky.js';
 const SHIP_IMG = ['carrier', 'battleship', 'cruiser', 'submarine', 'destroyer'];
 const SHIP_NAME = ['CARRIER', 'BATTLESHIP', 'CRUISER', 'SUBMARINE', 'DESTROYER'];
 const COLS = 'ABCDEFGHIJ';
+const SHIP_ASPECT = [235 / 900, 137 / 900, 125 / 900, 129 / 900, 140 / 900];   // height / length of each ship image
+const ART_V = 'v2';                                                         // bump when the art changes (assets are cached for a year)
+const SHIP_PHOTO = SHIP_IMG.map(n => { const im = new Image(); im.decoding = 'async'; im.src = `assets/ships/${ART_V}/${n}.webp`; return im; });
+const WATER_NORMALS = `assets/fx/${ART_V}/waternormals.webp`;
+
+// Stand-in for each ship, drawn in code, so the fleet is never invisible while the photos download.
+function drawHull(g, W, H, id) {
+  const sub = id === 4, carrier = id === 1, mid = H / 2, bow = W * (sub ? 0.06 : 0.11), stern = W * 0.02;
+  g.clearRect(0, 0, W, H);
+  g.beginPath();
+  if (sub) g.ellipse(W / 2, mid, W / 2 - 4, H * 0.32, 0, 0, Math.PI * 2);
+  else {
+    g.moveTo(W - 2, mid);
+    g.quadraticCurveTo(W - bow * 0.35, H * 0.12, W - bow, H * 0.1);
+    g.lineTo(stern + 10, H * 0.1); g.quadraticCurveTo(stern, H * 0.12, stern, mid);
+    g.quadraticCurveTo(stern, H * 0.88, stern + 10, H * 0.9);
+    g.lineTo(W - bow, H * 0.9); g.quadraticCurveTo(W - bow * 0.35, H * 0.88, W - 2, mid);
+  }
+  const hull = g.createLinearGradient(0, 0, 0, H);
+  hull.addColorStop(0, sub ? '#2a2f36' : '#7d8794'); hull.addColorStop(.5, sub ? '#14181d' : '#5b6470'); hull.addColorStop(1, sub ? '#0b0d10' : '#3b424b');
+  g.fillStyle = hull; g.fill(); g.lineWidth = 3; g.strokeStyle = 'rgba(0,0,0,.55)'; g.stroke();
+  g.fillStyle = sub ? '#0e1115' : '#4a525c';
+  if (carrier) {
+    g.fillStyle = '#3a4048'; g.fillRect(W * .06, H * .16, W * .84, H * .68);
+    g.strokeStyle = 'rgba(255,255,255,.55)'; g.setLineDash([22, 16]); g.lineWidth = 3; g.beginPath(); g.moveTo(W * .1, mid); g.lineTo(W * .86, mid); g.stroke(); g.setLineDash([]);
+    g.fillStyle = '#59616b'; g.fillRect(W * .55, H * .08, W * .1, H * .22);
+  } else if (sub) {
+    g.fillRect(W * .42, mid - H * .1, W * .12, H * .2);
+  } else {
+    const blocks = id === 2 ? [[.15, .12], [.26, .1], [.42, .22], [.66, .1], [.78, .12]] : [[.2, .1], [.4, .2], [.68, .1]];
+    blocks.forEach(([x, w]) => { g.fillRect(W * x, H * .28, W * w, H * .44); });
+    g.fillStyle = '#2c3239'; blocks.forEach(([x, w]) => { g.beginPath(); g.arc(W * (x + w / 2), mid, H * .14, 0, Math.PI * 2); g.fill(); });
+  }
+}
 const GAP = 7.5;                                  // distance from origin to each grid centre (z)
 
 export function createBattle3D(container, cfg = {}) {
@@ -16,7 +50,7 @@ export function createBattle3D(container, cfg = {}) {
   renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2));
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 0.34;
+  renderer.toneMappingExposure = 0.42;
   container.appendChild(renderer.domElement);
   renderer.domElement.style.cssText = 'display:block;width:100%;height:100%;touch-action:none';
   if (getComputedStyle(container).position === 'static') container.style.position = 'relative';
@@ -33,10 +67,10 @@ export function createBattle3D(container, cfg = {}) {
   su.sunPosition.value.copy(sun);
 
   // ocean
-  const normals = new THREE.TextureLoader().load('assets/fx/waternormals.jpg', t => { t.wrapS = t.wrapT = THREE.RepeatWrapping; });
+  const normals = new THREE.TextureLoader().load(WATER_NORMALS, t => { t.wrapS = t.wrapT = THREE.RepeatWrapping; });
   const water = new Water(new THREE.PlaneGeometry(10000, 10000), {
     textureWidth: 512, textureHeight: 512, waterNormals: normals,
-    sunDirection: sun.clone(), sunColor: 0xffb070, waterColor: 0x021a26, distortionScale: 4.5, fog: false, alpha: 1,
+    sunDirection: sun.clone(), sunColor: 0xffb070, waterColor: 0x032430, distortionScale: 4.5, fog: false, alpha: 1,
   });
   water.rotation.x = -Math.PI / 2; scene.add(water);
   // environment light from the sky for the sprites
@@ -80,14 +114,29 @@ export function createBattle3D(container, cfg = {}) {
   const cellPos = (side, r, c) => new THREE.Vector3(c - 4.5, 0, (side === 'enemy' ? -GAP : GAP) + r - 4.5);
 
   // ---------- ships (photo sprites on the water) ----------
-  const loader = new THREE.TextureLoader();
-  const shipTex = SHIP_IMG.map(n => { const t = loader.load('assets/ships/' + n + '.png'); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t; });
-  const shipAspect = [235 / 900, 137 / 900, 125 / 900, 129 / 900, 140 / 900];
+  const shipAspect = SHIP_ASPECT;
+  const shipTex = SHIP_IMG.map((n, i) => {
+    const c = document.createElement('canvas'); c.width = 512; c.height = Math.round(512 * SHIP_ASPECT[i]);
+    drawHull(c.getContext('2d'), c.width, c.height, i + 1);
+    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
+    const im = SHIP_PHOTO[i];
+    const use = () => { if (!im.naturalWidth) return; c.width = im.naturalWidth; c.height = im.naturalHeight; c.getContext('2d').drawImage(im, 0, 0); t.needsUpdate = true; };
+    if (im.complete && im.naturalWidth) use();
+    else {
+      im.addEventListener('load', use, { once: true });
+      im.addEventListener('error', () => { im.addEventListener('load', use, { once: true }); im.src = 'assets/ships/' + n + '.png'; }, { once: true });
+    }
+    return t;
+  });
   function makeShip(id, cells) {
     const horiz = cells.every(([r]) => r === cells[0][0]);
     const len = cells.length, w = Math.min(1.15, Math.max(0.6, len * shipAspect[id - 1] * 1.8));
     const m = new THREE.Mesh(new THREE.PlaneGeometry(len * 0.98, w), new THREE.MeshBasicMaterial({ map: shipTex[id - 1], transparent: true, alphaTest: 0.05, color: 0xffffff, toneMapped: false }));
     m.rotation.x = -Math.PI / 2;
+    const sh = new THREE.Mesh(new THREE.PlaneGeometry(len * 1.12, w * 1.9), new THREE.MeshBasicMaterial({ map: shadowTex, transparent: true, depthWrite: false, opacity: 0.7, color: 0x000000 }));
+    sh.position.z = -0.012; sh.renderOrder = -1; m.add(sh);
+    const fo = new THREE.Mesh(new THREE.PlaneGeometry(len * 1.06, w * 1.45), new THREE.MeshBasicMaterial({ map: foamTex, transparent: true, depthWrite: false, opacity: 0.3, blending: THREE.AdditiveBlending }));
+    fo.position.z = -0.006; m.add(fo); m.userData.foam = fo;
     if (!horiz) m.rotation.z = -Math.PI / 2;
     const rs = cells.map(c => c[0]), cs = cells.map(c => c[1]);
     m.userData = { r: (Math.min(...rs) + Math.max(...rs)) / 2, c: (Math.min(...cs) + Math.max(...cs)) / 2, id, horiz };
@@ -95,12 +144,14 @@ export function createBattle3D(container, cfg = {}) {
   }
   function setFleet(side, grid, visible = true) {
     const G = grids[side];
+    const had = new Set(Object.keys(G.ships));
     Object.values(G.ships).forEach(s => G.g.remove(s)); G.ships = {};
     const byId = {};
     for (let r = 0; r < 10; r++) for (let c = 0; c < 10; c++) { const id = grid[r][c]; if (id > 0) (byId[id] = byId[id] || []).push([r, c]); }
     Object.entries(byId).forEach(([id, cells]) => {
       const s = makeShip(+id, cells); s.position.set(s.userData.c - 4.5, 0.08, s.userData.r - 4.5); s.visible = visible;
       s.userData.cells = cells; G.g.add(s); G.ships[id] = s;
+      if (!had.has(id) && visible && !REDUCED) s.userData.drop = 0;     // a newly placed ship is lowered in with a splash
     });
   }
 
@@ -109,6 +160,45 @@ export function createBattle3D(container, cfg = {}) {
   const softTex = tex(g => { const gr = g.createRadialGradient(64, 64, 0, 64, 64, 64); gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.35, 'rgba(255,255,255,.6)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = gr; g.fillRect(0, 0, 128, 128); });
   const fireTex = tex(g => { const gr = g.createRadialGradient(64, 70, 0, 64, 64, 64); gr.addColorStop(0, 'rgba(255,250,220,1)'); gr.addColorStop(0.3, 'rgba(255,170,50,.95)'); gr.addColorStop(0.65, 'rgba(220,60,10,.5)'); gr.addColorStop(1, 'rgba(120,20,0,0)'); g.fillStyle = gr; g.fillRect(0, 0, 128, 128); });
   const smokeTex = tex(g => { for (let i = 0; i < 9; i++) { const x = 40 + Math.random() * 48, y = 40 + Math.random() * 48, r = 22 + Math.random() * 20; const gr = g.createRadialGradient(x, y, 0, x, y, r); gr.addColorStop(0, 'rgba(255,255,255,.55)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = gr; g.fillRect(0, 0, 128, 128); } });
+  const shadowTex = tex(g => { const gr = g.createRadialGradient(64, 64, 4, 64, 64, 64); gr.addColorStop(0, 'rgba(255,255,255,.9)'); gr.addColorStop(.55, 'rgba(255,255,255,.45)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = gr; g.fillRect(0, 0, 128, 128); });
+  const foamTex = tex(g => { g.strokeStyle = 'rgba(220,240,255,.9)'; for (let i = 0; i < 70; i++) { const a = Math.random() * 6.28, r = 46 + Math.random() * 14; g.lineWidth = 1 + Math.random() * 2.5; g.beginPath(); g.arc(64, 64, r, a, a + .2 + Math.random() * .4); g.stroke(); } });
+  const ringTex = tex(g => { g.strokeStyle = '#fff'; g.lineWidth = 7; g.shadowColor = '#fff'; g.shadowBlur = 10; g.beginPath(); g.arc(64, 64, 52, 0, 6.29); g.stroke(); });
+  const chunkTex = tex(g => { g.fillStyle = '#fff'; g.beginPath(); g.moveTo(30, 20); g.lineTo(100, 34); g.lineTo(92, 96); g.lineTo(40, 108); g.lineTo(18, 60); g.closePath(); g.fill(); });
+  const REDUCED = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const rings = [], embers = [], wrecks = [];
+  function ring(p, { color = 0xffffff, size = 1.6, life = 0.9, opacity = 0.8, add = false } = {}) {
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: ringTex, color, transparent: true, depthWrite: false, opacity, blending: add ? THREE.AdditiveBlending : THREE.NormalBlending }));
+    m.rotation.x = -Math.PI / 2; m.position.copy(p).setY(0.1); m.scale.setScalar(0.05); m.layers.set(1); scene.add(m);
+    rings.push({ m, t: 0, life, size, op: opacity });
+  }
+  function stepRings(dt) {
+    for (let i = rings.length - 1; i >= 0; i--) {
+      const r = rings[i]; r.t += dt; const k = r.t / r.life, e = 1 - Math.pow(1 - Math.min(k, 1), 3);
+      r.m.scale.setScalar(0.05 + e * r.size); r.m.material.opacity = r.op * (1 - Math.min(k, 1));
+      if (k >= 1) { scene.remove(r.m); r.m.geometry.dispose(); r.m.material.dispose(); rings.splice(i, 1); }
+    }
+  }
+  function debris(p, n = 14) {
+    for (let i = 0; i < n; i++) spawn({ tex: chunkTex, color: 0x1b1a19, pos: p.clone().add(new THREE.Vector3(0, .3, 0)), vel: new THREE.Vector3(R(-3, 3), R(3, 7), R(-3, 3)), grav: 16, life: R(.9, 1.5), size: R(.06, .16), drag: .99, spin: 14 });
+  }
+  function scorch(side, r, c) {   // charred patch with glowing embers that stays on the hit cell
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(.85, .85), new THREE.MeshBasicMaterial({ map: shadowTex, color: 0x000000, transparent: true, depthWrite: false, opacity: 0.6 }));
+    m.rotation.x = -Math.PI / 2; m.rotation.z = Math.random() * 6.28; m.position.copy(cellPos(side, r, c)).setY(0.115); m.layers.set(1); scene.add(m);
+    const glow = new THREE.Mesh(new THREE.PlaneGeometry(.5, .5), new THREE.MeshBasicMaterial({ map: shadowTex, color: 0xff5a1a, transparent: true, depthWrite: false, opacity: .5, blending: THREE.AdditiveBlending }));
+    glow.rotation.x = -Math.PI / 2; glow.position.copy(m.position).setY(0.12); glow.layers.set(1); scene.add(glow); embers.push(glow);
+  }
+  // a hit on a hidden enemy ship shows a burning piece of hull plating, so you can see you struck metal, not water
+  const plateTex = tex(g => {
+    g.fillStyle = '#4d555f'; g.beginPath(); g.moveTo(8, 40); g.lineTo(118, 30); g.lineTo(122, 92); g.lineTo(14, 100); g.closePath(); g.fill();
+    g.strokeStyle = 'rgba(0,0,0,.6)'; g.lineWidth = 3; g.stroke();
+    g.strokeStyle = 'rgba(20,22,26,.8)'; g.lineWidth = 2; for (let x = 24; x < 118; x += 18) { g.beginPath(); g.moveTo(x, 36); g.lineTo(x + 2, 96); g.stroke(); }
+    g.fillStyle = 'rgba(15,12,10,.9)'; g.beginPath(); g.arc(64, 64, 22, 0, 6.28); g.fill();
+  });
+  function hullBit(side, r, c) {
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(.9, .62), new THREE.MeshBasicMaterial({ map: plateTex, transparent: true, depthWrite: false, toneMapped: false, color: 0xb8b0a8 }));
+    m.rotation.x = -Math.PI / 2; m.rotation.z = (Math.random() < .5 ? 0 : Math.PI / 2) + R(-.2, .2); m.position.copy(cellPos(side, r, c)).setY(0.095); m.layers.set(1); scene.add(m); plates[side + r + '-' + c] = m;
+  }
+  const plates = {};
   const parts = [];
   function spawn(o) {
     const mat = new THREE.SpriteMaterial({ map: o.tex, color: o.color ?? 0xffffff, transparent: true, depthWrite: false, opacity: o.opacity ?? 1, blending: o.add ? THREE.AdditiveBlending : THREE.NormalBlending });
@@ -124,13 +214,21 @@ export function createBattle3D(container, cfg = {}) {
     }
   }
   const R = (a, b) => a + Math.random() * (b - a);
-  function splashFx(p) {
+  function splashFx(p, k = 1) {
+    ring(p, { size: 2.2 * k, life: 1.1, opacity: .7 }); ring(p, { size: 1.2 * k, life: .7, opacity: .9 });
+    if (k < 1) {
+      for (let i = 0; i < 18; i++) spawn({ tex: softTex, color: 0xe8f4ff, pos: p.clone().add(new THREE.Vector3(R(-.4, .4), .1, R(-.4, .4))), vel: new THREE.Vector3(R(-1, 1), R(2, 4), R(-1, 1)), grav: 12, life: R(.5, .8), size: R(.15, .3), opacity: .85 });
+      return;
+    }
     for (let i = 0; i < 46; i++) spawn({ tex: softTex, color: 0xe8f4ff, pos: p.clone().add(new THREE.Vector3(R(-.2, .2), .1, R(-.2, .2))), vel: new THREE.Vector3(R(-1.2, 1.2), R(5, 10), R(-1.2, 1.2)), grav: 14, life: R(.9, 1.4), size: R(.25, .5), opacity: .9, grow: .3 });
     for (let i = 0; i < 18; i++) { const a = i / 18 * 6.28; spawn({ tex: softTex, color: 0xffffff, pos: p.clone().add(new THREE.Vector3(Math.cos(a) * .3, .08, Math.sin(a) * .3)), vel: new THREE.Vector3(Math.cos(a) * 2.2, .2, Math.sin(a) * 2.2), life: 1.2, size: .35, opacity: .7, drag: .96 }); }
     shake(0.15);
   }
   function blastFx(p, big = 1) {
     flash(p, big);
+    ring(p, { color: 0xffa040, size: 3.2 * big, life: .55, opacity: .95, add: true });
+    ring(p, { color: 0xffffff, size: 2.2 * big, life: .9, opacity: .45 });
+    debris(p, Math.round(14 * big));
     for (let i = 0; i < 28 * big; i++) spawn({ tex: fireTex, add: true, pos: p.clone().add(new THREE.Vector3(R(-.3, .3), R(.1, .5), R(-.3, .3))), vel: new THREE.Vector3(R(-2, 2), R(1.5, 5), R(-2, 2)).multiplyScalar(big), grav: 2, life: R(.5, 1), size: R(.6, 1.3) * big, grow: 1.4 * big, drag: .93 });
     for (let i = 0; i < 36 * big; i++) spawn({ tex: softTex, add: true, color: 0xffc070, pos: p.clone().add(new THREE.Vector3(0, .3, 0)), vel: new THREE.Vector3(R(-6, 6), R(3, 10), R(-6, 6)).multiplyScalar(big), grav: 12, life: R(.6, 1.2), size: .12, drag: .98 });
     for (let i = 0; i < 12 * big; i++) spawn({ tex: smokeTex, color: 0x2a2724, pos: p.clone().add(new THREE.Vector3(R(-.4, .4), R(.4, 1), R(-.4, .4))), vel: new THREE.Vector3(R(-.4, .4), R(.6, 1.6), R(-.4, .4)), life: R(1.4, 2.2), size: R(.7, 1.2) * big, grow: .9, opacity: .7, spin: 1 });
@@ -321,7 +419,7 @@ export function createBattle3D(container, cfg = {}) {
   }
   const hud = {};
   ['me', 'en'].forEach(k => { const el = document.createElement('div'); el.className = 'bs-hud ' + k;
-    el.innerHTML = `<div class="nm"></div><div class="tg"></div><div class="fl">${SHIP_IMG.map((n, i) => `<span style="width:${[64, 52, 42, 42, 30][i]}px;background-image:url(assets/ships/${n}.png)"></span>`).join('')}</div><div class="bar"><b></b></div><div class="ct"></div>`;
+    el.innerHTML = `<div class="nm"></div><div class="tg"></div><div class="fl">${SHIP_IMG.map((n, i) => `<span style="width:${[64, 52, 42, 42, 30][i]}px;background-image:url(assets/ships/${ART_V}/${n}.webp)"></span>`).join('')}</div><div class="bar"><b></b></div><div class="ct"></div>`;
     container.appendChild(el); hud[k] = el; });
   function setHud(k, { name, tag, sunk = [], hits = 0, total = 17 }) {
     const el = hud[k]; if (!el) return;
@@ -409,14 +507,14 @@ export function createBattle3D(container, cfg = {}) {
           hh.pivot.rotation.y = -dir * e * 0.35;       // ends lift out of the water
           hh.m.material.color.setRGB(1 - e * 0.55, 1 - e * 0.65, 1 - e * 0.7);
         });
-        brk.holder.position.y = 0.08 - e * 0.12;
+        brk.holder.position.y = 0.08 - e * 0.04;
         if (Math.random() < 0.5) spawn({ tex: fireTex, add: true, pos: centre.clone().addScaledVector(along, R(-1, 1)).setY(.25), vel: new THREE.Vector3(R(-.2, .2), R(.8, 1.8), R(-.2, .2)), life: R(.4, .8), size: R(.4, .8), grow: -.2 });
         if (k < 1) requestAnimationFrame(step); else res();
       })();
     });
     kc.classList.remove('on');
     camOverride = null;
-    brk.holder.userData.wreck = true;
+    brk.holder.userData.wreck = true; wrecks.push(brk.holder);
   }
   // ---------- public: animate one shot ----------
   const done = { enemy: new Set(), me: new Set() };
@@ -429,14 +527,14 @@ export function createBattle3D(container, cfg = {}) {
     const from = side === 'enemy' ? new THREE.Vector3(R(-6, 6), 0.5, GAP + 9) : new THREE.Vector3(R(-6, 6), 0.5, -GAP - 12);
     sfx('launch', 0.95);
     await fireShell(from, to, 0.95);
-    if (hit) { blastFx(to, 1); addFire(side, r, c); sfx('explosion', 1); } else { splashFx(to); addMiss(side, r, c); sfx('splash'); }
+    if (hit) { blastFx(to, 1); addFire(side, r, c); if (side === 'enemy') hullBit(side, r, c); scorch(side, r, c); sfx('explosion', 1); } else { splashFx(to); addMiss(side, r, c); sfx('splash'); }
     if (hit && sunk) {
       await wait(350);
       const G = grids[side];
       let ship = G.ships[sunk.id];
       if (!ship) { ship = makeShip(sunk.id, sunk.cells); ship.position.set(ship.userData.c - 4.5, 0.08, ship.userData.r - 4.5); G.g.add(ship); G.ships[sunk.id] = ship; }
       ship.visible = true;
-      sunk.cells.forEach(([rr, cc]) => { if (rr !== r || cc !== c) addFire(side, rr, cc); });
+      sunk.cells.forEach(([rr, cc]) => { if (rr !== r || cc !== c) addFire(side, rr, cc); const pl = plates[side + rr + '-' + cc]; if (pl) { scene.remove(pl); pl.geometry.dispose(); pl.material.dispose(); delete plates[side + rr + '-' + cc]; } });
       await killCam(side, ship, sunk.id);
       if (side === 'enemy') sfx('cheer');
       await banner('SHIP DOWN!', (side === 'enemy' ? 'ENEMY ' : 'YOUR ') + SHIP_NAME[sunk.id - 1] + ' SUNK', side === 'enemy', 1300);
@@ -469,11 +567,28 @@ export function createBattle3D(container, cfg = {}) {
         s.userData.sinking = Math.min(s.userData.sinking + dt * 0.35, 1); const k = s.userData.sinking;
         s.position.y = 0.08 - k * 0.07; s.material.opacity = 1 - k * 0.25; s.material.color.setRGB(1 - k * 0.6, 1 - k * 0.7, 1 - k * 0.72);
         s.rotation.y = (s.userData.horiz ? 1 : -1) * k * 0.18;
-      } else { s.position.y = 0.08 + Math.sin(t * 1.3 + i) * 0.02; }
+      } else if (s.userData.drop !== undefined) {
+        s.userData.drop = Math.min(s.userData.drop + dt / 0.55, 1); const k = s.userData.drop;
+        const e = 1 + 2.2 * Math.pow(k - 1, 3) + 1.2 * Math.pow(k - 1, 2);    // ease-out-back
+        s.position.y = 0.08 + (1 - e) * 1.4; s.scale.setScalar(1 + (1 - k) * 0.12);
+        if (k >= 1) { delete s.userData.drop; s.scale.setScalar(1); splashFx(s.getWorldPosition(new THREE.Vector3()), 0.6); sfx('splash'); }
+      } else {
+        s.position.y = 0.08 + Math.sin(t * 1.3 + i) * 0.02;
+        if (!REDUCED) s.rotation.y = (s.userData.horiz ? 1 : -1) * Math.sin(t * 0.9 + i * 1.7) * 0.022;
+        if (s.userData.foam) s.userData.foam.material.opacity = 0.26 + Math.sin(t * 2.1 + i) * 0.08;
+      }
     }));
+    wrecks.forEach(o => {
+      if (o.userData.settle >= 1) return;
+      o.userData.settle = Math.min((o.userData.settle || 0) + dt / 7, 1); const k = o.userData.settle;
+      o.position.y = 0.04 - k * 0.025;
+      o.traverse(m => { if (m.isMesh && m.material.alphaTest) { m.material.opacity = 1 - k * 0.4; } });
+      if (Math.random() < dt * 7 * (1 - k)) spawn({ tex: softTex, color: 0xdff2ff, pos: o.getWorldPosition(new THREE.Vector3()).add(new THREE.Vector3(R(-1, 1), .1, R(-.4, .4))), vel: new THREE.Vector3(0, R(.3, .7), 0), life: R(.5, .9), size: R(.05, .12), opacity: .8 });
+    });
+    embers.forEach((g, i) => { g.material.opacity = 0.32 + Math.sin(t * 7 + i * 2.3) * 0.14 + Math.random() * 0.08; });
     grids.enemy.ret.rotation.y = t * 1.5; grids.enemy.ret.scale.setScalar(1 + Math.sin(t * 6) * 0.06);
     fl.intensity *= 0.86;
-    stepShells(dt); stepFires(dt); stepParts(dt);
+    stepShells(dt); stepFires(dt); stepParts(dt); stepRings(dt);
     renderer.render(scene, camera);
     requestAnimationFrame(loop);
   })();
