@@ -297,7 +297,8 @@ export function createBattle3D(container, cfg = {}) {
 @keyframes bsSlam{to{transform:scale(1) rotate(-3deg)}}
 .bs-turn{position:absolute;left:50%;top:14px;transform:translateX(-50%);font:700 14px 'Chakra Petch',sans-serif;letter-spacing:.3em;padding:8px 18px;color:#06070a;background:#7CFF2E;
   clip-path:polygon(10px 0,100% 0,calc(100% - 10px) 100%,0 100%);box-shadow:0 0 20px #7CFF2E;z-index:2;pointer-events:none;transition:background .3s,box-shadow .3s}
-.bs-turn.enemy{background:#ff3b5c;box-shadow:0 0 20px #ff3b5c;color:#fff}`;
+.bs-turn.enemy{background:#ff3b5c;box-shadow:0 0 20px #ff3b5c;color:#fff}
+@media(max-width:700px){.bs-turn{top:auto;bottom:12px;font-size:11px;letter-spacing:.22em;padding:7px 14px;white-space:nowrap}}`;
     document.head.appendChild(st);
   }
   const ban = document.createElement('div'); ban.className = 'bs-ban'; ban.innerHTML = '<div class="bg"></div><div class="row"><div class="shiba shiba-stage"><img class="p1" src="assets/brand/shiba-pose-ready.png" alt=""><img class="p2" src="assets/brand/shiba-pose-shoulder.png" alt=""><i class="fx"></i></div><div class="t"><b></b><i></i></div></div>'; document.body.appendChild(ban);
