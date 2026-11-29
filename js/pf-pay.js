@@ -64,7 +64,7 @@ export async function pfDeposit({ game, room, amount, rpc = "https://api.mainnet
     .add(new TransactionInstruction({ programId: new PublicKey(MEMO), keys: [{ pubkey: me, isSigner: true, isWritable: false }], data: new TextEncoder().encode(`pf:${game}:${room}`) }));
   const { blockhash, lastValidBlockHeight } = await c.getLatestBlockhash("confirmed");
   tx.recentBlockhash = blockhash; tx.feePayer = me;
-  onStatus("Approve the stake in Phantom…");
+  onStatus("Approve the stake in your wallet…");
   const { signature } = await p.signAndSendTransaction(tx);
   onStatus("Confirming on the blockchain…");
   const conf = await c.confirmTransaction({ signature, blockhash, lastValidBlockHeight }, "confirmed");
