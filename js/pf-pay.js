@@ -34,11 +34,12 @@ export function b58(bytes) {
   return s;
 }
 
-const phantom = () => (window.phantom?.solana?.isPhantom ? window.phantom.solana : window.solana?.isPhantom ? window.solana : null);
+// any Solana wallet through the shared Project Freedom connector (pf-wallet.js); old Phantom-only path as fallback
+const phantom = () => window.PFWallet?.provider || (window.phantom?.solana?.isPhantom ? window.phantom.solana : window.solana?.isPhantom ? window.solana : null);
 
 /** Player sends the stake to the escrow, with the memo pf:<game>:<room> in the same transaction. */
 export async function pfDeposit({ game, room, amount, rpc = "https://api.mainnet-beta.solana.com", onStatus = () => {} }) {
-  const p = phantom(); if (!p) throw new Error("Phantom wallet not found.");
+  const p = phantom(); if (!p) throw new Error("No Solana wallet found.");
   if (!p.publicKey) await p.connect();
   onStatus("Checking the payout server…");
   const st = await pfStatus(true);
@@ -74,7 +75,7 @@ export async function pfDeposit({ game, room, amount, rpc = "https://api.mainnet
 
 /** The connected wallet signs the result. No transaction, no fee: just a signature. */
 export async function pfSign({ game, room, result, deposits }) {
-  const p = phantom(); if (!p) throw new Error("Phantom wallet not found.");
+  const p = phantom(); if (!p) throw new Error("No Solana wallet found.");
   if (!p.publicKey) await p.connect();
   const { signature } = await p.signMessage(new TextEncoder().encode(pfMessage({ game, room, result, deposits })), "utf8");
   return { wallet: p.publicKey.toString(), signature: b58(signature) };
