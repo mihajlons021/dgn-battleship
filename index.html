@@ -960,7 +960,7 @@ async function settleBattle(d,won){
         const r=await pfSettle({...body,signatures:Object.fromEntries(players.map(w=>[w,sigs[w]]))},m=>say(m));
         deps.forEach(dropPending);
         say('PAID! '+r.transfers[0].amount+' FREEDOM sent. TX: '+r.signature.slice(0,8)+'...');
-      }catch(e){paid=false;say('Payout: '+e.message,'#ff3232');}
+      }catch(e){if(/already been paid/i.test(e.message)){deps.forEach(dropPending);return say('PAID! This battle has been paid out.');}paid=false;say('Payout: '+e.message,'#ff3232');}   // both players' games ask at once: the second one sees 'already paid'
     });
   }catch(e){say('Payout check failed: '+e.message,'#ff3232');}
 }
@@ -974,7 +974,7 @@ function showResultScreen(won,wager,score,isSP){
   $('resTitle').textContent=won?'VICTORY!':'DEFEATED!';
   $('resTitle').className='res-title '+(won?'rt-win':'rt-lose');
   $('resultScreen').classList.remove('won');void $('resultScreen').offsetWidth;$('resultScreen').classList.toggle('won',!!won);
-  const prize=won?(isSP?0:wager*2):0;
+  const prize=won?(isSP?0:Math.floor(wager*2*0.95)):0;   // what the winner really gets: both stakes minus the 5% fee
   $('resPrize').textContent=isSP?score.toLocaleString():prize.toLocaleString();
   $('resSub').textContent=isSP?('Score: '+score.toLocaleString()+' pts - free practice'):('Wager: '+wager.toLocaleString()+' FREEDOM x 2 players');
   const hits=S.myHits.filter(h=>h.hit).length;
@@ -987,7 +987,6 @@ function showResultScreen(won,wager,score,isSP){
   if(isSP){statsHTML+='<div class="rs-row"><span class="rs-key">Score</span><span class="rs-val">'+score.toLocaleString()+' pts</span></div>';}
   else{statsHTML+='<div class="rs-row"><span class="rs-key">Prize</span><span class="rs-val">'+prize.toLocaleString()+' FREEDOM</span></div>';}
   $('resStats').innerHTML=statsHTML;
-  if(!isSP&&!won)$('payoutStatus').textContent='';
 }
 $('btnPlayAgain').addEventListener('click',()=>location.reload());
 $('btnBackMenu').addEventListener('click',()=>{showScreen('menuScreen');loadLeaderboards();});
