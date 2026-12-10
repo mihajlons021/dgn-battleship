@@ -38,15 +38,28 @@ export function b58(bytes) {
 const phantom = () => window.PFWallet?.provider || (window.phantom?.solana?.isPhantom ? window.phantom.solana : window.solana?.isPhantom ? window.solana : null);
 
 /** Player sends the stake to the escrow, with the memo pf:<game>:<room> in the same transaction. */
-export async function pfDeposit({ game, room, amount, rpc = "https://api.mainnet-beta.solana.com", onStatus = () => {} }) {
+// Blockhash and confirmation come from the payout server (/api/chain): public Solana RPC endpoints refuse browser
+// requests from our sites, and an RPC key must never be in game code. The wallet itself sends the transaction.
+async function chain(q) {
+  for (let i = 0; i < 3; i++) {
+    try { const r = await fetch(PF_API + "/api/chain?" + q, { cache: "no-store" }); const j = await r.json(); if (r.ok) return j; if (r.status < 500) throw new Error(j.error || "Bad request."); }
+    catch (e) { if (i === 2) throw e; }
+    await new Promise(res => setTimeout(res, 1200));
+  }
+  throw new Error("Blockchain is not reachable right now. Try again in a moment.");
+}
+
+/** Player sends the stake to the escrow, with the memo pf:<game>:<room> in the same transaction.
+ *  `rpc` is accepted for older game code but no longer used. */
+export async function pfDeposit({ game, room, amount, rpc, onStatus = () => {} }) {
   const p = phantom(); if (!p) throw new Error("No Solana wallet found.");
   if (!p.publicKey) await p.connect();
   onStatus("Checking the payout server…");
   const st = await pfStatus(true);
   if (!st.enabled || !st.escrow) throw new Error("Token games are paused right now. No tokens were sent.");
-  if (!(amount > 0) || amount > st.maxStake) throw new Error(`Stake must be between 1 and ${st.maxStake.toLocaleString()} FREEDOM.`);
-  const { Connection, PublicKey, Transaction, TransactionInstruction, ComputeBudgetProgram, SystemProgram } = await import(/* webpackIgnore: true */ /* @vite-ignore */ WEB3);
-  const c = new Connection(rpc, "confirmed");
+  const min = st.minStake || 1;
+  if (!(amount >= min) || amount > st.maxStake) throw new Error(`Stake must be between ${min.toLocaleString()} and ${st.maxStake.toLocaleString()} FREEDOM.`);
+  const { PublicKey, Transaction, TransactionInstruction, ComputeBudgetProgram, SystemProgram } = await import(/* webpackIgnore: true */ /* @vite-ignore */ WEB3);
   const me = new PublicKey(p.publicKey.toString()), mint = new PublicKey(st.mint), escrow = new PublicKey(st.escrow);
   const tokenP = new PublicKey(TOKEN), ataP = new PublicKey(ATA);
   const ata = o => PublicKey.findProgramAddressSync([o.toBuffer(), tokenP.toBuffer(), mint.toBuffer()], ataP)[0];
@@ -62,13 +75,19 @@ export async function pfDeposit({ game, room, amount, rpc = "https://api.mainnet
       { pubkey: from, isSigner: false, isWritable: true }, { pubkey: mint, isSigner: false, isWritable: false },
       { pubkey: to, isSigner: false, isWritable: true }, { pubkey: me, isSigner: true, isWritable: false }] }))
     .add(new TransactionInstruction({ programId: new PublicKey(MEMO), keys: [{ pubkey: me, isSigner: true, isWritable: false }], data: new TextEncoder().encode(`pf:${game}:${room}`) }));
-  const { blockhash, lastValidBlockHeight } = await c.getLatestBlockhash("confirmed");
+  const { blockhash } = await chain("op=blockhash");
   tx.recentBlockhash = blockhash; tx.feePayer = me;
   onStatus("Approve the stake in your wallet…");
   const { signature } = await p.signAndSendTransaction(tx);
   onStatus("Confirming on the blockchain…");
-  const conf = await c.confirmTransaction({ signature, blockhash, lastValidBlockHeight }, "confirmed");
-  if (conf.value.err) throw new Error("The stake transaction failed. No tokens were taken.");
+  // a blockhash is valid for about 60-90 s: wait up to 2 minutes for the stake to be confirmed
+  for (let t = Date.now(); ; ) {
+    const st2 = await chain("op=status&sig=" + encodeURIComponent(signature)).catch(() => ({}));
+    if (st2.err) throw new Error("The stake transaction failed. No tokens were taken.");
+    if (st2.status === "confirmed" || st2.status === "finalized") break;
+    if (Date.now() - t > 120000) throw new Error("The stake was sent but not confirmed yet. Check your wallet before trying again: TX " + signature);
+    await new Promise(res => setTimeout(res, 2000));
+  }
   onStatus("Stake confirmed ✅");
   return { signature, wallet: me.toBase58() };
 }
