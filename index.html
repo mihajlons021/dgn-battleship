@@ -547,14 +547,16 @@ async function loadLeaderboards(){
     renderLB('lb3',s3,'FREEDOM','score-gold');
   }catch(e){}
 }
+// Leaderboard names come from a database anyone can write to: insert them as text, never as HTML.
+const esc=v=>String(v??'').replace(/[&<>"'`]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;','`':'&#96;'})[c]);
 function renderLB(id,snap,unit,sc){
   const el=$(id);if(!snap.exists())return;
-  const entries=Object.values(snap.val()).sort((a,b)=>b.score-a.score).slice(0,10);
+  const entries=Object.values(snap.val()).filter(e=>e&&typeof e.score==='number'&&isFinite(e.score)).sort((a,b)=>b.score-a.score).slice(0,10);
   if(!entries.length)return;el.innerHTML='';
   entries.forEach((e,i)=>{
     const row=document.createElement('div');row.className='lb-row';
     const rc=i===0?'rank-1':i===1?'rank-2':i===2?'rank-3':'';
-    row.innerHTML='<div class="lb-rank '+rc+'">'+(i+1)+'</div><div class="lb-name">'+e.name+'</div><div class="lb-score '+sc+'">'+e.score.toLocaleString()+' '+unit+'</div>';
+    row.innerHTML='<div class="lb-rank '+rc+'">'+(i+1)+'</div><div class="lb-name">'+esc(e.name)+'</div><div class="lb-score '+sc+'">'+e.score.toLocaleString()+' '+unit+'</div>';
     el.appendChild(row);
   });
 }
