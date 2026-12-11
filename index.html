@@ -553,7 +553,8 @@ window.addEventListener('load',()=>{renderPending();setInterval(renderPending,60
 async function loadLeaderboards(){
   try{
     // new boards (one row per wallet) plus the old boards, which are kept read-only
-    const both=k=>Promise.all([get(ref(db,'leaderboards/'+LB[k])),get(ref(db,'leaderboard/'+k))]).then(([a,b])=>[...Object.values(a.val()||{}),...Object.values(b.val()||{})]);
+    const read=p=>get(ref(db,p)).then(s=>Object.values(s.val()||{})).catch(()=>[]);   // each board on its own: one closed board must not hide the other
+    const both=k=>Promise.all([read('leaderboards/'+LB[k]),read('leaderboard/'+k)]).then(([a,b])=>[...a,...b]);
     const[s1,s2,s3]=await Promise.all([both('sp_points'),both('pvp_points'),both('pvp_tokens')]);
     renderLB('lb1',s1,'pts','score-g');
     renderLB('lb2',s2,'pts','score-p');
