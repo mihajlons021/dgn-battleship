@@ -135,6 +135,7 @@ export async function pfRoundUp({ game, room, deposits, seats, result, store, on
   const chk = await pfInspect({ game, room, deposits });
   if (chk.some(x => x.paid)) { onPaid(null); throw new Error("This game has already been paid out."); }
   if (chk.length !== deposits.length || chk.some(x => !x.ok)) throw new Error("Stake problem: " + (chk.find(x => !x.ok)?.error || "not found"));
+  if (chk.some(x => x.noFee)) throw bad("A stake was sent by an old version of the game without the SOL payout fee.");
   const players = chk.map(x => x.player);
   if (new Set(players).size !== players.length || [...seats].sort().join() !== [...players].sort().join()) throw bad("The stakes on the blockchain don't match the players of this room.");
   if (result !== "draw") {
@@ -176,6 +177,7 @@ export async function pfCheckStake({ game, room, deposit, wallet, amount }) {
   const [x] = await pfInspect({ game, room, deposits: [deposit] });
   if (!x || !x.ok) throw new Error("The room creator's stake could not be verified: " + (x?.error || "not found") + " Don't stake in this room.");
   if (x.paid) throw new Error("The room creator's stake was already paid out. Don't stake in this room.");
+  if (x.noFee) throw new Error("The room creator staked with an old version of the game. Don't stake in this room; the creator can get the stake back from the owner.");
   if (x.player !== wallet) throw new Error("The room creator's stake came from another wallet. Don't stake in this room.");
   if (x.amount !== Number(amount)) throw new Error(`The room says ${amount} FREEDOM but the creator staked ${x.amount}. Don't stake in this room.`);
   return x;

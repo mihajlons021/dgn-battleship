@@ -666,7 +666,7 @@ $('mpJoinBtn').addEventListener('click',async()=>{
     if(d.p2){hideWait();return toast('Room is full!');}
     if(!d.pfRoom){hideWait();return toast('This room was made by an old version of the game. Ask your friend for a new room.',6000);}
     if(d.p1?.wallet&&d.p1.wallet===S.walletAddress){hideWait();return toast("You can't join your own room.");}
-    try{await pfCheckStake({game:'battleship',room:d.pfRoom,deposit:d.p1?.depositTx,wallet:d.p1?.wallet,amount:d.wager});}
+    if(d.wager>0)try{await pfCheckStake({game:'battleship',room:d.pfRoom,deposit:d.p1?.depositTx,wallet:d.p1?.wallet,amount:d.wager});}
     catch(e){hideWait();return toast(String(e.message).slice(0,160),8000);}
     hideWait();S.wager=d.wager;S.nickname=nick;S.mode='mp';S.pfRoom=d.pfRoom;
     setupDeposit(S.wager,(S.wager*2*0.95)+' FREEDOM',async()=>{
@@ -957,6 +957,7 @@ async function settleBattle(d,won){
     if(!seats.every(Boolean)||new Set(players).size!==2||[...seats].sort().join()!==[...players].sort().join())return stop('The stakes on the blockchain do not match the players of this battle.');
     if(!seats.includes(winnerWallet))return stop('The winner is not one of the players.');
     if(chk[0].amount!==chk[1].amount)return stop('The stakes are not equal.');
+    if(chk.some(x=>x.noFee))return stop('A stake was sent by an old version of the game.');
     const pays=winnerWallet===S.walletAddress?'This result pays YOU. ':'This result pays your opponent '+winnerWallet.slice(0,4)+'…'+winnerWallet.slice(-4)+'. ';
     const body={game:'battleship',room,result:winnerWallet,deposits:deps};
     let mine=null;
