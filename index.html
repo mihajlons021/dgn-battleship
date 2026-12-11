@@ -408,12 +408,22 @@ body.has3d #battleScreen > div{max-width:none!important;width:100%!important}
 <script type="module">
 import{initializeApp}from"https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
 import{getDatabase,ref,set,get,update,onValue,remove,off,push}from"https://www.gstatic.com/firebasejs/10.12.0/firebase-database.js";
+import{getAuth,signInAnonymously,signInWithCustomToken,onAuthStateChanged}from"https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js";
+import{makeLogin}from"./js/pf-login.js";
 const FB={apiKey:"AIzaSyAKmKRj7Hhy4K6DsY_XDbqLb3oYOwZC5jw",authDomain:"project-freedom-a004e.firebaseapp.com",databaseURL:"https://project-freedom-a004e-default-rtdb.firebaseio.com",projectId:"project-freedom-a004e",storageBucket:"project-freedom-a004e.firebasestorage.app",messagingSenderId:"844172246267",appId:"1:844172246267:web:023a064294d369d2f7845e"};
 import { createBattle3D } from './js/bs3d.js';
 import { SFX } from './js/sfx.js';
 import { pfStatus, pfDeposit, pfSign, pfSettle, pfInspect, PF_API } from './js/pf-pay.js';
 const app=initializeApp(FB);
 const db=getDatabase(app);
+// Wallet sign-in (one free signature): the database rules tie each seat, signature and leaderboard row to it.
+const login=makeLogin({auth:getAuth(app),signInAnonymously,signInWithCustomToken,onAuthStateChanged});
+async function walletLogin(){
+  if(!S.walletAddress)throw new Error('Connect wallet first!');
+  const w=await login.wallet();
+  if(w!==S.walletAddress)throw new Error('Your wallet switched accounts. Connect again.');
+  return w;
+}
 const SHIPS=[{name:"Carrier",size:5},{name:"Battleship",size:4},{name:"Cruiser",size:3},{name:"Submarine",size:3},{name:"Destroyer",size:2}];
 const TOTAL=17;
 const COLS="ABCDEFGHIJ".split("");
@@ -471,7 +481,8 @@ $('walletBtn').addEventListener('click',async()=>{
       S.walletAddress=resp.publicKey.toString();
       btn.textContent='OK '+S.walletAddress.slice(0,4)+'...'+S.walletAddress.slice(-4);
       btn.style.borderColor='#39ff14';btn.style.color='#39ff14';
-      toast('Wallet connected!');
+      toast('Wallet connected! Sign the free login to keep your scores.');
+      try{await walletLogin();toast('Logged in: your scores are saved to this wallet.');}catch(e){toast(String(e.message).slice(0,90));}
     }else{
       await W.disconnect();
       S.walletAddress=null;btn.textContent='CONNECT WALLET';
@@ -541,7 +552,9 @@ window.addEventListener('load',()=>{renderPending();setInterval(renderPending,60
 
 async function loadLeaderboards(){
   try{
-    const[s1,s2,s3]=await Promise.all([get(ref(db,'leaderboard/sp_points')),get(ref(db,'leaderboard/pvp_points')),get(ref(db,'leaderboard/pvp_tokens'))]);
+    // new boards (one row per wallet) plus the old boards, which are kept read-only
+    const both=k=>Promise.all([get(ref(db,'leaderboards/'+LB[k])),get(ref(db,'leaderboard/'+k))]).then(([a,b])=>[...Object.values(a.val()||{}),...Object.values(b.val()||{})]);
+    const[s1,s2,s3]=await Promise.all([both('sp_points'),both('pvp_points'),both('pvp_tokens')]);
     renderLB('lb1',s1,'pts','score-g');
     renderLB('lb2',s2,'pts','score-p');
     renderLB('lb3',s3,'FREEDOM','score-gold');
@@ -549,9 +562,10 @@ async function loadLeaderboards(){
 }
 // Leaderboard names come from a database anyone can write to: insert them as text, never as HTML.
 const esc=v=>String(v??'').replace(/[&<>"'`]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;','`':'&#96;'})[c]);
-function renderLB(id,snap,unit,sc){
-  const el=$(id);if(!snap.exists())return;
-  const entries=Object.values(snap.val()).filter(e=>e&&typeof e.score==='number'&&isFinite(e.score)).sort((a,b)=>b.score-a.score).slice(0,10);
+const LB={sp_points:'battleship_sp',pvp_points:'battleship_pvp',pvp_tokens:'battleship_tokens'};
+function renderLB(id,list,unit,sc){
+  const el=$(id);if(!list.length)return;
+  const entries=list.filter(e=>e&&typeof e.score==='number'&&isFinite(e.score)).sort((a,b)=>b.score-a.score).slice(0,10);
   if(!entries.length)return;el.innerHTML='';
   entries.forEach((e,i)=>{
     const row=document.createElement('div');row.className='lb-row';
@@ -560,21 +574,13 @@ function renderLB(id,snap,unit,sc){
     el.appendChild(row);
   });
 }
+// Only a logged-in wallet keeps a score: one row per wallet, best score wins.
 async function saveToLeaderboard(key,name,score){
-  if(!name||score<=0)return;
+  if(!name||score<=0||!login.isWallet())return;
   try{
-    const snap=await get(ref(db,'leaderboard/'+key));
-    let existing=null;
-    if(snap.exists()){
-      for(const[k,v]of Object.entries(snap.val())){
-        if(v.name===name){existing={k,v};break;}
-      }
-    }
-    if(existing){
-      if(score>existing.v.score)await update(ref(db,'leaderboard/'+key+'/'+existing.k),{score,updatedAt:Date.now()});
-    }else{
-      await push(ref(db,'leaderboard/'+key),{name,score,updatedAt:Date.now()});
-    }
+    const r=ref(db,'leaderboards/'+LB[key]+'/'+login.uid());
+    const cur=(await get(r)).val();
+    if(!cur||score>cur.score)await set(r,{name:String(name).slice(0,20),score,updatedAt:Date.now()});
   }catch(e){}
 }
 document.querySelectorAll('.lb-tab').forEach(tab=>{
@@ -625,12 +631,14 @@ $('mpCreateBtn').addEventListener('click',async()=>{
   S.nickname=nick;S.mode='mp';
   const st=await pfStatus(true).catch(()=>({}));
   if(!st.enabled)return toast('Token battles are paused right now. Practice vs AI is open.',6000);
+  let uid;try{uid=await walletLogin();}catch(e){return toast(String(e.message).slice(0,90));}
   let code=genCode();for(let i=0;i<5&&(await get(ref(db,'rooms/'+code))).exists();i++)code=genCode();
   S.pfRoom=code+'-'+Math.random().toString(36).slice(2,10);
   setupDeposit(S.wager,(S.wager*2*0.95)+' FREEDOM',async()=>{
     showWait('CREATING ROOM...');
     try{
-      await set(ref(db,'rooms/'+code),{wager:S.wager,pfRoom:S.pfRoom,status:'waiting',currentTurn:'p1',winner:null,p1:{nickname:nick,ready:false,grid:'',hits:'',wallet:S.walletAddress,depositTx:S.depositTxSig},p2:null});
+      if(S.walletAddress!==uid)throw new Error('wallet');
+      await set(ref(db,'rooms/'+code),{wager:S.wager,pfRoom:S.pfRoom,status:'waiting',currentTurn:'p1',winner:null,p1:{nickname:nick.slice(0,20),ready:false,grid:'',hits:'',wallet:S.walletAddress,depositTx:S.depositTxSig,uid},p2:null});
       S.roomCode=code;S.playerId='p1';hideWait();
       showScreen('waitingScreen');
       $('displayCode').textContent=code;
@@ -647,6 +655,7 @@ $('mpJoinBtn').addEventListener('click',async()=>{
   if(!nick)return toast('Enter your callsign!');
   if(!code)return toast('Enter room code!');
   if(!S.walletAddress)return toast('Connect wallet first!');
+  let uid;try{uid=await walletLogin();}catch(e){return toast(String(e.message).slice(0,90));}
   showWait('CHECKING ROOM...');
   try{
     const snap=await get(ref(db,'rooms/'+code));
@@ -662,7 +671,8 @@ $('mpJoinBtn').addEventListener('click',async()=>{
       try{
         const upd={};
         upd['p2/nickname']=nick;upd['p2/ready']=false;upd['p2/grid']='';upd['p2/hits']='';
-        upd['p2/wallet']=S.walletAddress;upd['p2/depositTx']=S.depositTxSig;upd['status']='placement';
+        if(S.walletAddress!==uid)throw new Error('wallet');
+        upd['p2/wallet']=S.walletAddress;upd['p2/depositTx']=S.depositTxSig;upd['p2/uid']=uid;upd['status']='placement';
         await update(ref(db,'rooms/'+code),upd);
         S.roomCode=code;S.playerId='p2';hideWait();startPlacement();
       }catch(e){hideWait();toast('Error joining.');}
