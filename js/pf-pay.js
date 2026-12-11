@@ -11,6 +11,8 @@
 // (one unmatched stake back, 30 min after the deposit).
 export const PF_API = "https://freedom-payouts.vercel.app";
 const WEB3 = "https://esm.sh/@solana/web3.js@1.98.0";
+// Pinned: stakes only ever go to this escrow and only in this token, whatever any server answers.
+export const PF_ESCROW = "DH7dt4GiS6sECbrK7uxjoRTLkBvyVDevWamm6hR6p69K", PF_MINT = "DGNPSiTrX5xnKcpVKBaXUsWBZbFuA2cJcb7fUJmoAJrd";
 const TOKEN = "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA", ATA = "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL", MEMO = "MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr";
 
 let statusCache = null, statusAt = 0;
@@ -57,6 +59,7 @@ export async function pfDeposit({ game, room, amount, rpc, onStatus = () => {} }
   onStatus("Checking the payout server…");
   const st = await pfStatus(true);
   if (!st.enabled || !st.escrow) throw new Error("Token games are paused right now. No tokens were sent.");
+  if (st.escrow !== PF_ESCROW || st.mint !== PF_MINT) throw new Error("Payout server answered with an unknown escrow. No tokens were sent.");
   const min = st.minStake || 1;
   if (!(amount >= min) || amount > st.maxStake) throw new Error(`Stake must be between ${min.toLocaleString()} and ${st.maxStake.toLocaleString()} FREEDOM.`);
   const { PublicKey, Transaction, TransactionInstruction, ComputeBudgetProgram, SystemProgram } = await import(/* webpackIgnore: true */ /* @vite-ignore */ WEB3);
@@ -75,6 +78,9 @@ export async function pfDeposit({ game, room, amount, rpc, onStatus = () => {} }
       { pubkey: from, isSigner: false, isWritable: true }, { pubkey: mint, isSigner: false, isWritable: false },
       { pubkey: to, isSigner: false, isWritable: true }, { pubkey: me, isSigner: true, isWritable: false }] }))
     .add(new TransactionInstruction({ programId: new PublicKey(MEMO), keys: [{ pubkey: me, isSigner: true, isWritable: false }], data: new TextEncoder().encode(`pf:${game}:${room}`) }));
+  // small SOL fee that pays this stake's payout on the blockchain (about 0.001 SOL); without it the server refuses the stake
+  const fee = Math.min(Number(st.lockFeeLamports) || 0, 5_000_000);
+  if (fee > 0) tx.add(SystemProgram.transfer({ fromPubkey: me, toPubkey: escrow, lamports: fee }));
   const { blockhash } = await chain("op=blockhash");
   tx.recentBlockhash = blockhash; tx.feePayer = me;
   onStatus("Approve the stake in your wallet…");
@@ -115,16 +121,26 @@ export async function pfSettle(body, onStatus = () => {}) {
 /**
  * End of a staked game: every player signs the same result, the signatures travel through the game's own
  * database (store.put / store.watch), and as soon as all are there any client asks the server to pay.
- *   deposits:   every stake transaction of the room
- *   resultFrom: (stakes read from the chain) => winner wallet | "draw"
- *   store:      { put(wallet, signature), watch(cb(allSigs)) -> unsubscribe }
- * Returns { result, players, sign(), ask() } or throws if the stakes can't be verified.
+ *   deposits: every stake transaction of the room
+ *   seats:    the wallet of every seat, as the database rules bind it (p1Wallet, p1/wallet, players key),
+ *             never taken from a deposit reference (anyone in the room could swap those)
+ *   result:   the winner's SEAT wallet, "draw" or "cancel"-style "draw"
+ *   store:    { put(wallet, signature), watch(cb(allSigs)) -> unsubscribe }
+ * Before anything is signed it checks on the blockchain that exactly these seats staked, once each, the same
+ * amount, and that the winner is one of them. Returns { result, players, pays(wallet), sign(), ask() }.
  */
-export async function pfRoundUp({ game, room, deposits, resultFrom, store, onStatus = () => {}, onPaid = () => {} }) {
+export async function pfRoundUp({ game, room, deposits, seats, result, store, onStatus = () => {}, onPaid = () => {} }) {
+  const bad = m => new Error(m + " Don't confirm anything: ask the owner.");
+  if (!Array.isArray(seats) || seats.length !== deposits.length || seats.some(w => typeof w !== "string" || !w)) throw bad("The players of this room are not clear.");
   const chk = await pfInspect({ game, room, deposits });
   if (chk.some(x => x.paid)) { onPaid(null); throw new Error("This game has already been paid out."); }
   if (chk.length !== deposits.length || chk.some(x => !x.ok)) throw new Error("Stake problem: " + (chk.find(x => !x.ok)?.error || "not found"));
-  const players = chk.map(x => x.player), result = resultFrom(chk);
+  const players = chk.map(x => x.player);
+  if (new Set(players).size !== players.length || [...seats].sort().join() !== [...players].sort().join()) throw bad("The stakes on the blockchain don't match the players of this room.");
+  if (result !== "draw") {
+    if (!seats.includes(result)) throw bad("The winner is not one of the players.");
+    if (chk.some(x => x.amount !== chk[0].amount)) throw bad("The stakes are not equal.");
+  }
   const body = { game, room, result, deposits };
   let paying = false, mySig = null;
   const stop = store.watch(async (sigs = {}) => {
@@ -141,6 +157,8 @@ export async function pfRoundUp({ game, room, deposits, resultFrom, store, onSta
   });
   return {
     result, players,
+    /** what this result means for `wallet`, in words the player sees before signing */
+    pays: wallet => result === "draw" ? "Everyone gets their own stake back." : result === wallet ? "This result pays YOU." : "This result pays your opponent " + result.slice(0, 4) + "…" + result.slice(-4) + ".",
     sign: async () => { const s = await pfSign(body); mySig = s; await store.put(s.wallet, s.signature); return s; },
     ask: async () => {
       if (!mySig) mySig = await pfSign(body);
@@ -149,6 +167,18 @@ export async function pfRoundUp({ game, room, deposits, resultFrom, store, onSta
       if (!r.ok) throw new Error(j.error || "Could not reach the owner.");
     },
   };
+}
+
+/** Before joining a staked room: the creator's stake must really be on the blockchain, from the creator's seat
+ *  wallet, for exactly the advertised amount, and not paid out yet. Throws with a plain reason otherwise. */
+export async function pfCheckStake({ game, room, deposit, wallet, amount }) {
+  if (!deposit || !wallet) throw new Error("The room creator has not staked yet.");
+  const [x] = await pfInspect({ game, room, deposits: [deposit] });
+  if (!x || !x.ok) throw new Error("The room creator's stake could not be verified: " + (x?.error || "not found") + " Don't stake in this room.");
+  if (x.paid) throw new Error("The room creator's stake was already paid out. Don't stake in this room.");
+  if (x.player !== wallet) throw new Error("The room creator's stake came from another wallet. Don't stake in this room.");
+  if (x.amount !== Number(amount)) throw new Error(`The room says ${amount} FREEDOM but the creator staked ${x.amount}. Don't stake in this room.`);
+  return x;
 }
 
 /** Who really deposited, read from the blockchain (not from the game database). */

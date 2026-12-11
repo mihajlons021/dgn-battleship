@@ -413,7 +413,7 @@ import{makeLogin}from"./js/pf-login.js";
 const FB={apiKey:"AIzaSyAKmKRj7Hhy4K6DsY_XDbqLb3oYOwZC5jw",authDomain:"project-freedom-a004e.firebaseapp.com",databaseURL:"https://project-freedom-a004e-default-rtdb.firebaseio.com",projectId:"project-freedom-a004e",storageBucket:"project-freedom-a004e.firebasestorage.app",messagingSenderId:"844172246267",appId:"1:844172246267:web:023a064294d369d2f7845e"};
 import { createBattle3D } from './js/bs3d.js';
 import { SFX } from './js/sfx.js';
-import { pfStatus, pfDeposit, pfSign, pfSettle, pfInspect, PF_API } from './js/pf-pay.js';
+import { pfStatus, pfDeposit, pfSign, pfSettle, pfInspect, pfCheckStake, PF_API } from './js/pf-pay.js';
 const app=initializeApp(FB);
 const db=getDatabase(app);
 // Wallet sign-in (one free signature): the database rules tie each seat, signature and leaderboard row to it.
@@ -666,6 +666,8 @@ $('mpJoinBtn').addEventListener('click',async()=>{
     if(d.p2){hideWait();return toast('Room is full!');}
     if(!d.pfRoom){hideWait();return toast('This room was made by an old version of the game. Ask your friend for a new room.',6000);}
     if(d.p1?.wallet&&d.p1.wallet===S.walletAddress){hideWait();return toast("You can't join your own room.");}
+    try{await pfCheckStake({game:'battleship',room:d.pfRoom,deposit:d.p1?.depositTx,wallet:d.p1?.wallet,amount:d.wager});}
+    catch(e){hideWait();return toast(String(e.message).slice(0,160),8000);}
     hideWait();S.wager=d.wager;S.nickname=nick;S.mode='mp';S.pfRoom=d.pfRoom;
     setupDeposit(S.wager,(S.wager*2*0.95)+' FREEDOM',async()=>{
       showWait('JOINING...');
@@ -947,12 +949,19 @@ async function settleBattle(d,won){
     const chk=await pfInspect({game:'battleship',room,deposits:deps});
     if(chk.some(x=>x.paid)){deps.forEach(dropPending);return say('This battle has already been paid out.');}
     if(chk.length!==2||chk.some(x=>!x.ok))return say('Stake problem: '+(chk.find(x=>!x.ok)?.error||'not found'),'#ff3232');
-    const winnerWallet=chk.find(x=>x.sig===d[d.winner].depositTx).player;
-    const players=chk.map(x=>x.player);
+    // Winner and players come from the seat wallets the database rules bind, never from the deposit references
+    // (an opponent could swap those so that "your" victory pays them).
+    const seats=[d.p1?.wallet,d.p2?.wallet],players=chk.map(x=>x.player);
+    const winnerWallet=(d.winner==='p1'||d.winner==='p2')?d[d.winner]?.wallet:'';
+    const stop=m=>say(m+" Don't confirm anything: ask the owner.",'#ff3232');
+    if(!seats.every(Boolean)||new Set(players).size!==2||[...seats].sort().join()!==[...players].sort().join())return stop('The stakes on the blockchain do not match the players of this battle.');
+    if(!seats.includes(winnerWallet))return stop('The winner is not one of the players.');
+    if(chk[0].amount!==chk[1].amount)return stop('The stakes are not equal.');
+    const pays=winnerWallet===S.walletAddress?'This result pays YOU. ':'This result pays your opponent '+winnerWallet.slice(0,4)+'…'+winnerWallet.slice(-4)+'. ';
     const body={game:'battleship',room,result:winnerWallet,deposits:deps};
     let mine=null;
     const sign=async()=>{const sg=await pfSign(body);await set(ref(db,'rooms/'+code+'/sigs/'+sg.wallet),sg.signature);return sg;};
-    say(won?'You won! Confirm the result in your wallet, then your opponent confirms and you get paid.':'Confirm the result in your wallet so the battle closes fairly. It is free and nothing leaves your wallet.');
+    say(pays+(won?'Confirm the result in your wallet, then your opponent confirms and you get paid.':'Confirm the result in your wallet so the battle closes fairly. It is free and nothing leaves your wallet.'));
     const b=btn('✍ CONFIRM RESULT',async()=>{try{b.disabled=true;mine=await sign();b.remove();}catch(e){b.disabled=false;toast(String(e.message).slice(0,90));}});
     let paid=false,askBtn=null;const started=Date.now();
     const sr=ref(db,'rooms/'+code+'/sigs');
