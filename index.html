@@ -252,17 +252,17 @@ body.has3d #placementScreen > div{max-width:none!important;width:100%!important}
 body.has3d #placementScreen #bs3d{height:calc(100vh - 290px);margin:10px 0}
 body.has3d #battleScreen > div{max-width:none!important;width:100%!important}
 </style>
-  <script src="https://www.projectfreedom.fun/pf-wallet.js"></script>
-  <script src="https://www.projectfreedom.fun/pf-hub.js" defer data-pos="br"></script>
+  <script src="js/pf-telegram.js"></script>
+  <script>window.pfSiteScripts?window.pfSiteScripts():document.write('<script src="https://www.projectfreedom.fun/pf-wallet.js"><\/script><script src="https://www.projectfreedom.fun/pf-hub.js" defer data-pos="br"><\/script>');</script>
 </head>
 <body>
 <div class="orb o1"></div><div class="orb o2"></div><div class="orb o3"></div>
 <header>
   <h1 class="sr-only">Project Freedom — Battleship · Strait of Hormuz · Powered by DegenSafe.fun</h1>
   <img class="h-banner" src="assets/brand/banner.jpg" width="1600" height="533" alt="Project Freedom — Strait of Hormuz. Secure the routes, secure the future. Powered by DegenSafe.fun">
-  <div class="h-sub">Battleship &middot; Winner Takes All &middot; No Registration Required</div>
+  <div class="h-sub pf-no-tg">Battleship &middot; Winner Takes All &middot; No Registration Required</div>
 </header>
-<button class="wallet-btn" id="walletBtn">&#x1F98A; CONNECT WALLET</button>
+<button class="wallet-btn pf-no-tg" id="walletBtn">&#x1F98A; CONNECT WALLET</button>
 <div class="waiting-overlay" id="waitingOverlay"><div class="spinner"></div><div class="wait-txt" id="waitTxt">LOADING...</div></div>
 <div class="toast" id="toast"></div>
 <main>
@@ -276,7 +276,7 @@ body.has3d #battleScreen > div{max-width:none!important;width:100%!important}
         <div class="mode-desc">Battle the AI admiral. Free, no wallet needed. Earn leaderboard points for every hit, sunk ship and speed of victory.</div>
         <span class="mode-badge badge-g">FREE · NO WALLET</span>
       </div>
-      <div class="mode-card pvp" id="btnMultiPlayer">
+      <div class="mode-card pvp pf-no-tg" id="btnMultiPlayer">
         <span class="mode-icon">&#x2694;</span>
         <div class="mode-name">1 vs 1 &mdash; Token Wager</div>
         <div class="mode-desc">Challenge another player. Both deposit FREEDOM tokens. Winner takes all automatically.</div>
@@ -287,13 +287,13 @@ body.has3d #battleScreen > div{max-width:none!important;width:100%!important}
       <div class="lb-tabs">
         <button class="lb-tab active" data-tab="lb1">&#x1F3C6; Most Points<br><small style="font-size:8px">VS CPU</small></button>
         <button class="lb-tab tab-p" data-tab="lb2">&#x2694; Most Points<br><small style="font-size:8px">PVP</small></button>
-        <button class="lb-tab tab-gold" data-tab="lb3">&#x1F4B0; Most Earned<br><small style="font-size:8px">FREEDOM</small></button>
+        <button class="lb-tab tab-gold pf-no-tg" data-tab="lb3">&#x1F4B0; Most Earned<br><small style="font-size:8px">FREEDOM</small></button>
       </div>
       <div class="lb-content active" id="lb1"><div class="lb-empty">&#9889; No battles yet!</div></div>
       <div class="lb-content" id="lb2"><div class="lb-empty">&#9889; No battles yet!</div></div>
       <div class="lb-content" id="lb3"><div class="lb-empty">&#9889; No battles yet!</div></div>
     </div>
-    <div class="brand-foot"><div class="h-brand"><span class="h-label">POWERED BY</span><span><span class="dg">DEGEN</span><span class="sf">SAFE</span><span class="fn">.FUN</span></span></div></div>
+    <div class="brand-foot pf-no-tg"><div class="h-brand"><span class="h-label">POWERED BY</span><span><span class="dg">DEGEN</span><span class="sf">SAFE</span><span class="fn">.FUN</span></span></div></div>
   </div>
 </div>
 <div class="screen" id="spSetupScreen">
@@ -388,7 +388,7 @@ body.has3d #battleScreen > div{max-width:none!important;width:100%!important}
       <div class="bcol"><div class="blbl bl-def">&#x1F6E1; YOUR FLEET</div><div class="grid-wrap"><div class="gc" id="defGrid"></div></div></div>
     </div>
     <div class="log-box" id="logBox"><div class="l-info">&#9889; Battle commenced. Fire at will!</div></div>
-    <div class="brand-foot"><div class="h-brand"><span class="h-label">POWERED BY</span><span><span class="dg">DEGEN</span><span class="sf">SAFE</span><span class="fn">.FUN</span></span></div></div>
+    <div class="brand-foot pf-no-tg"><div class="h-brand"><span class="h-label">POWERED BY</span><span><span class="dg">DEGEN</span><span class="sf">SAFE</span><span class="fn">.FUN</span></span></div></div>
   </div>
 </div>
 <div class="screen" id="resultScreen">
@@ -403,11 +403,10 @@ body.has3d #battleScreen > div{max-width:none!important;width:100%!important}
     <div id="payoutStatus" style="margin-bottom:16px;font-size:13px;color:var(--g);font-family:monospace"></div>
     <button class="btn btn-g" id="btnPlayAgain" style="max-width:300px;margin:0 auto 12px">NEW BATTLE</button>
     <button class="btn btn-outline" id="btnBackMenu" style="max-width:300px;margin:0 auto">&larr; MAIN MENU</button>
-    <div class="brand-foot"><div class="h-brand"><span class="h-label">POWERED BY</span><span><span class="dg">DEGEN</span><span class="sf">SAFE</span><span class="fn">.FUN</span></span></div></div>
+    <div class="brand-foot pf-no-tg"><div class="h-brand"><span class="h-label">POWERED BY</span><span><span class="dg">DEGEN</span><span class="sf">SAFE</span><span class="fn">.FUN</span></span></div></div>
   </div>
 </div>
 </main>
-<script src="js/pf-telegram.js"></script>
 <script type="module">
 import{initializeApp}from"https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
 import{getDatabase,ref,set,get,update,onValue,remove,off,push}from"https://www.gstatic.com/firebasejs/10.12.0/firebase-database.js";
