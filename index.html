@@ -407,6 +407,7 @@ body.has3d #battleScreen > div{max-width:none!important;width:100%!important}
   </div>
 </div>
 </main>
+<script src="js/pf-telegram.js"></script>
 <script type="module">
 import{initializeApp}from"https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
 import{getDatabase,ref,set,get,update,onValue,remove,off,push}from"https://www.gstatic.com/firebasejs/10.12.0/firebase-database.js";
@@ -622,7 +623,7 @@ $('spStart').addEventListener('click',async()=>{
   const nick=$('spNick').value.trim();
   if(!nick)return toast('Enter your callsign!');
   // practice vs AI is free: no wallet, no deposit
-  S.mode='sp';S.nickname=nick;S.wager=0;
+  S.mode='sp';S.nickname=nick;S.wager=0;if(window.pfTelegramLive)window.pfTelegramLive();
   startPlacement();
 });
 
@@ -860,6 +861,7 @@ function calcScore(won){
 }
 async function endSPGame(won){
   S.isPlayerTurn=false;
+  if(won&&window.pfTelegramWin)window.pfTelegramWin();
   const score=calcScore(won);
   if(won){
     addLog('VICTORY! Fleet destroyed!','l-sunk');
@@ -869,7 +871,7 @@ async function endSPGame(won){
   }
   showResultScreen(won,0,score,true);
 }
-function startMPBattle(data){showScreen('battleScreen');S.myHits=[];S.enemyHits=[];const eid0=S.playerId==='p1'?'p2':'p1';S.enemyName=data[eid0]?.nickname||'ENEMY';S.enemyGrid=data[eid0]?.grid?parseGrid(data[eid0].grid):null;if(ensure3D()){mountB3('battle');B3.setPlacing(null);B3.setMyFleet(S.myGrid);updHud();}$('battlePotVal').textContent=(S.wager*2).toLocaleString()+' FREEDOM';renderBoards();listenBattle();}
+function startMPBattle(data){showScreen('battleScreen');if(window.pfTelegramLive)window.pfTelegramLive();S.myHits=[];S.enemyHits=[];const eid0=S.playerId==='p1'?'p2':'p1';S.enemyName=data[eid0]?.nickname||'ENEMY';S.enemyGrid=data[eid0]?.grid?parseGrid(data[eid0].grid):null;if(ensure3D()){mountB3('battle');B3.setPlacing(null);B3.setMyFleet(S.myGrid);updHud();}$('battlePotVal').textContent=(S.wager*2).toLocaleString()+' FREEDOM';renderBoards();listenBattle();}
 function renderBoards(){buildGrid($('atkGrid'),true,false,S.myHits);buildGrid($('defGrid'),false,true,S.enemyHits);updateProgress();}
 function buildGrid(container,clickable,showShips,hits){
   container.innerHTML='';
@@ -931,7 +933,7 @@ function listenBattle(){
     if(B3&&d.status==='battle')anim.then(()=>B3.focus(mine?'enemy':'me'));
     const tb=$('turnBox');tb.textContent=mine?'YOUR TURN - FIRE!':'ENEMY TURN - STANDBY...';tb.className='turn-box '+(mine?'t-mine':'t-enemy');
     if(d.status==='finished'&&d.winner){
-      off(r);const won=d.winner===S.playerId;const wager=parseFloat(d.wager)||0;
+      off(r);const won=d.winner===S.playerId;const wager=parseFloat(d.wager)||0;if(won&&window.pfTelegramWin)window.pfTelegramWin();
       const score=newMH.filter(h=>h.hit).length*50;
       if(won){saveToLeaderboard('pvp_points',S.nickname,score);saveToLeaderboard('pvp_tokens',S.nickname,wager*2*0.95);}
       settleBattle(d,won);
